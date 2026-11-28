@@ -322,6 +322,50 @@ public sealed class ProductDictionaryTests
         Assert.DoesNotContain(uomMatches, product => product.IsDeleted);
     }
 
+    [Fact]
+    public async Task Index_resolves_creator_and_editor_including_deleted_users_and_preserves_other_actors()
+    {
+        using var database = await CreateDatabaseAsync();
+        var uom = NewUom("Each");
+        var category = NewCategory("A");
+        var creator = new User { Name = "Alex", Surname = "Creator", Email = "creator@example.com", PasswordHash = "hash" };
+        var editor = new User { Name = "Sam", Surname = "Editor", Email = "editor@example.com", PasswordHash = "hash", IsDeleted = true };
+        database.Context.AddRange(uom, category, creator, editor);
+        await database.Context.SaveChangesAsync();
+
+        var product = NewProduct("A0001", uom.Id, category.Id);
+        var systemProduct = NewProduct("A0002", uom.Id, category.Id);
+        database.Context.Products.AddRange(product, systemProduct);
+        await database.Context.SaveChangesAsync();
+
+        var createdAt = new DateTime(2026, 1, 2, 3, 4, 0, DateTimeKind.Utc);
+        var updatedAt = new DateTime(2026, 2, 3, 4, 5, 0, DateTimeKind.Utc);
+        await database.Context.Products.Where(candidate => candidate.Id == product.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, creator.Id.ToString())
+                .SetProperty(candidate => candidate.UpdatedBy, editor.Id.ToString())
+                .SetProperty(candidate => candidate.CreatedAtUtc, createdAt)
+                .SetProperty(candidate => candidate.UpdatedAtUtc, updatedAt));
+        await database.Context.Products.Where(candidate => candidate.Id == systemProduct.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, "system")
+                .SetProperty(candidate => candidate.UpdatedBy, "99999"));
+
+        var result = await CreateController(database.Context).Index(null, CancellationToken.None);
+        var model = Assert.IsType<ProductsIndexViewModel>(Assert.IsType<ViewResult>(result).Model);
+        var actualProduct = Assert.Single(model.Products, candidate => candidate.Id == product.Id);
+        var actualSystemProduct = Assert.Single(model.Products, candidate => candidate.Id == systemProduct.Id);
+
+        Assert.Equal("Alex Creator", model.UserNames[actualProduct.CreatedBy]);
+        Assert.Equal("Sam Editor", model.UserNames[actualProduct.UpdatedBy]);
+        Assert.Equal(createdAt, actualProduct.CreatedAtUtc);
+        Assert.Equal(updatedAt, actualProduct.UpdatedAtUtc);
+        Assert.Equal("system", actualSystemProduct.CreatedBy);
+        Assert.Equal("99999", actualSystemProduct.UpdatedBy);
+        Assert.DoesNotContain(actualSystemProduct.CreatedBy, model.UserNames.Keys);
+        Assert.DoesNotContain(actualSystemProduct.UpdatedBy, model.UserNames.Keys);
+    }
+
     private static Product NewProduct(string code, int uomId, int categoryId, string name = "Test product") =>
         new()
         {

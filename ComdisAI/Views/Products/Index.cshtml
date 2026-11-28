@@ -2,6 +2,13 @@
 
 @{
     ViewData["Title"] = "Products";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -27,6 +34,7 @@
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
@@ -34,6 +42,8 @@ else
                 <th>Name</th>
                 <th>Category</th>
                 <th>Unit of measure</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
@@ -45,7 +55,33 @@ else
                     <td>@product.Name</td>
                     <td>@product.ProductCategory.Name@(product.ProductCategory.IsDeleted ? " (deleted)" : string.Empty)</td>
                     <td>@product.Uom.Name@(product.Uom.IsDeleted ? " (deleted)" : string.Empty)</td>
-                    <td class="text-end">
+                    <td>
+                        <div>@UserName(product.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (product.CreatedAtUtc == default)
+                            {
+                                @AuditTime(product.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@product.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(product.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(product.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (product.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(product.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@product.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(product.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@product.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <form asp-action="Delete" asp-route-id="@product.Id" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
@@ -55,4 +91,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

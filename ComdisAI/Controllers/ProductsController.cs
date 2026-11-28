@@ -1,3 +1,4 @@
+using System.Globalization;
 using ComdisAI.Authorization;
 using ComdisAI.Data;
 using ComdisAI.Models;
@@ -37,10 +38,28 @@ public class ProductsController(IUnitOfWork unitOfWork, AppDbContext dbContext) 
             .ThenBy(product => product.Code)
             .ToListAsync(cancellationToken);
 
+        var actorIds = products
+            .SelectMany(product => new[] { product.CreatedBy, product.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
         return View(new ProductsIndexViewModel
         {
             SearchTerm = searchTerm?.Trim() ?? string.Empty,
-            Products = products
+            Products = products,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
         });
     }
 
