@@ -1,18 +1,45 @@
+using System.Globalization;
 using ComdisAI.Authorization;
+using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Customers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
 
 namespace ComdisAI.Controllers;
 
-public class CustomersController(IUnitOfWork unitOfWork) : Controller
+public class CustomersController(IUnitOfWork unitOfWork, AppDbContext dbContext) : Controller
 {
     [RequireAction(AuthorizationActionCodes.ViewCustomer)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var customers = await unitOfWork.Repository<Customer>().GetAllAsync(cancellationToken);
-        return View(customers.OrderBy(customer => customer.Name).ToList());
+        var customers = (await unitOfWork.Repository<Customer>().GetAllAsync(cancellationToken))
+            .OrderBy(customer => customer.Name)
+            .ToList();
+        var actorIds = customers
+            .SelectMany(customer => new[] { customer.CreatedBy, customer.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new CustomersIndexViewModel
+        {
+            Customers = customers,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateCustomer)]

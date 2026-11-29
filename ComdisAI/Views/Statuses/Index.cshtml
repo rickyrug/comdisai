@@ -1,7 +1,14 @@
-@model IReadOnlyList<Status>
+@model ComdisAI.ViewModels.Statuses.StatusesIndexViewModel
 
 @{
     ViewData["Title"] = "Status";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -9,27 +16,56 @@
     <a asp-action="Create" class="btn btn-primary">Add Status</a>
 </div>
 
-@if (Model.Count == 0)
+@if (Model.Statuses.Count == 0)
 {
     <p>No statuses have been added yet.</p>
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>Entity</th>
                 <th>Name</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var status in Model)
+            @foreach (var status in Model.Statuses)
             {
                 <tr>
                     <td>@status.Entity</td>
                     <td>@status.Name</td>
-                    <td class="text-end">
+                    <td>
+                        <div>@UserName(status.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (status.CreatedAtUtc == default)
+                            {
+                                @AuditTime(status.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@status.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(status.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(status.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (status.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(status.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@status.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(status.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@status.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <form asp-action="Delete" asp-route-id="@status.Id" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
@@ -39,4 +75,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ComdisAI.Data;
 using ComdisAI.Authorization;
 using ComdisAI.Models;
@@ -16,7 +17,29 @@ public class RolesController(IUnitOfWork unitOfWork, AppDbContext dbContext) : C
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var roles = await unitOfWork.Repository<Role>().GetAllAsync(cancellationToken);
-        return View(roles.OrderBy(role => role.Code).ToList());
+        var orderedRoles = roles.OrderBy(role => role.Code).ToList();
+        var actorIds = orderedRoles
+            .SelectMany(role => new[] { role.CreatedBy, role.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new RolesIndexViewModel
+        {
+            Roles = orderedRoles,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateRole)]

@@ -1,7 +1,14 @@
-@model IReadOnlyList<Uom>
+@model ComdisAI.ViewModels.Uoms.UomsIndexViewModel
 
 @{
     ViewData["Title"] = "Units of Measure";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -9,25 +16,54 @@
     <a asp-action="Create" class="btn btn-primary">Add UOM</a>
 </div>
 
-@if (Model.Count == 0)
+@if (Model.Uoms.Count == 0)
 {
     <p>No units of measure have been added yet.</p>
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>Name</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var uom in Model)
+            @foreach (var uom in Model.Uoms)
             {
                 <tr>
                     <td>@uom.Name</td>
-                    <td class="text-end">
+                    <td>
+                        <div>@UserName(uom.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (uom.CreatedAtUtc == default)
+                            {
+                                @AuditTime(uom.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@uom.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(uom.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(uom.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (uom.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(uom.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@uom.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(uom.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@uom.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <form asp-action="Delete" asp-route-id="@uom.Id" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
@@ -37,4 +73,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

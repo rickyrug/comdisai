@@ -3,6 +3,7 @@ using ComdisAI.Controllers;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Statuses;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -111,6 +112,45 @@ public sealed class StatusDictionaryTests
         Assert.True(status.IsDeleted);
         Assert.NotNull(status.DeletedAtUtc);
         Assert.Equal("system", status.DeletedBy);
+    }
+
+    [Fact]
+    public async Task Index_resolves_creator_and_editor_and_preserves_other_actors_and_timestamps()
+    {
+        using var database = await CreateDatabaseAsync();
+        var creator = new User { Name = "Alex", Surname = "Creator", Email = "status.creator@example.com", PasswordHash = "hash" };
+        var editor = new User { Name = "Sam", Surname = "Editor", Email = "status.editor@example.com", PasswordHash = "hash", IsDeleted = true };
+        var status = NewStatus("Open", "SalesOrder");
+        var otherStatus = NewStatus("Pending", "SalesOrder");
+        database.Context.AddRange(creator, editor, status, otherStatus);
+        await database.Context.SaveChangesAsync();
+
+        var createdAt = new DateTime(2026, 1, 2, 3, 4, 0, DateTimeKind.Utc);
+        var updatedAt = new DateTime(2026, 2, 3, 4, 5, 0, DateTimeKind.Utc);
+        await database.Context.Statuses.Where(candidate => candidate.Id == status.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, creator.Id.ToString())
+                .SetProperty(candidate => candidate.UpdatedBy, editor.Id.ToString())
+                .SetProperty(candidate => candidate.CreatedAtUtc, createdAt)
+                .SetProperty(candidate => candidate.UpdatedAtUtc, updatedAt));
+        await database.Context.Statuses.Where(candidate => candidate.Id == otherStatus.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, "system")
+                .SetProperty(candidate => candidate.UpdatedBy, "99999"));
+
+        var result = await CreateController(database.Context).Index(CancellationToken.None);
+        var model = Assert.IsType<StatusesIndexViewModel>(Assert.IsType<ViewResult>(result).Model);
+        var actualStatus = Assert.Single(model.Statuses, candidate => candidate.Id == status.Id);
+        var actualOtherStatus = Assert.Single(model.Statuses, candidate => candidate.Id == otherStatus.Id);
+
+        Assert.Equal("Alex Creator", model.UserNames[actualStatus.CreatedBy]);
+        Assert.Equal("Sam Editor", model.UserNames[actualStatus.UpdatedBy]);
+        Assert.Equal(createdAt, actualStatus.CreatedAtUtc);
+        Assert.Equal(updatedAt, actualStatus.UpdatedAtUtc);
+        Assert.Equal("system", actualOtherStatus.CreatedBy);
+        Assert.Equal("99999", actualOtherStatus.UpdatedBy);
+        Assert.DoesNotContain(actualOtherStatus.CreatedBy, model.UserNames.Keys);
+        Assert.DoesNotContain(actualOtherStatus.UpdatedBy, model.UserNames.Keys);
     }
 
     [Fact]

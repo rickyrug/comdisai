@@ -1,7 +1,14 @@
-@model IReadOnlyList<Bank>
+@model ComdisAI.ViewModels.Banks.BanksIndexViewModel
 
 @{
     ViewData["Title"] = "Banks";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -9,25 +16,54 @@
     <a asp-action="Create" class="btn btn-primary">Add Bank</a>
 </div>
 
-@if (Model.Count == 0)
+@if (Model.Banks.Count == 0)
 {
     <p>No banks have been added yet.</p>
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>Name</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var bank in Model)
+            @foreach (var bank in Model.Banks)
             {
                 <tr>
                     <td>@bank.Name</td>
-                    <td class="text-end">
+                    <td>
+                        <div>@UserName(bank.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (bank.CreatedAtUtc == default)
+                            {
+                                @AuditTime(bank.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@bank.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(bank.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(bank.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (bank.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(bank.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@bank.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(bank.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@bank.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <form asp-action="Delete" asp-route-id="@bank.Id" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
@@ -37,4 +73,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

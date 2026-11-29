@@ -1,7 +1,14 @@
-@model IReadOnlyList<Tax>
+@model ComdisAI.ViewModels.Taxes.TaxesIndexViewModel
 
 @{
     ViewData["Title"] = "Tax";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -9,27 +16,56 @@
     <a asp-action="Create" class="btn btn-primary">Add Tax</a>
 </div>
 
-@if (Model.Count == 0)
+@if (Model.Taxes.Count == 0)
 {
     <p>No taxes have been added yet.</p>
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>Name</th>
                 <th>Value (fraction / percent)</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var tax in Model)
+            @foreach (var tax in Model.Taxes)
             {
                 <tr>
                     <td>@tax.Name</td>
                     <td>@tax.Value.ToString("0.0000") (@((tax.Value * 100m).ToString("0.####"))%)</td>
-                    <td class="text-end">
+                    <td>
+                        <div>@UserName(tax.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (tax.CreatedAtUtc == default)
+                            {
+                                @AuditTime(tax.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@tax.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(tax.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(tax.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (tax.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(tax.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@tax.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(tax.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@tax.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <form asp-action="Delete" asp-route-id="@tax.Id" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
@@ -39,4 +75,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

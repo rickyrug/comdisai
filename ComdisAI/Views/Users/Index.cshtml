@@ -1,7 +1,14 @@
-@model IReadOnlyList<ComdisAI.ViewModels.Users.UserListItemViewModel>
+@model ComdisAI.ViewModels.Users.UsersIndexViewModel
 
 @{
     ViewData["Title"] = "Users";
+    ViewData["FullWidth"] = true;
+    string UserName(string actor) => string.IsNullOrWhiteSpace(actor)
+        ? "Unknown"
+        : Model.UserNames.TryGetValue(actor, out var name) && !string.IsNullOrWhiteSpace(name) ? name : actor;
+    string AuditTime(DateTime timestamp) => timestamp == default
+        ? "Not available"
+        : timestamp.ToString("yyyy-MM-dd HH:mm") + " UTC";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -9,30 +16,68 @@
     <a asp-action="Create" class="btn btn-primary">Add user</a>
 </div>
 
-@if (Model.Count == 0)
+@if (Model.Users.Count == 0)
 {
     <p>No users have been added yet.</p>
 }
 else
 {
+    <div class="table-responsive">
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>Name</th>
                 <th>Surname</th>
                 <th>Email</th>
-                <th>Last login (UTC)</th>
+                <th>Last login</th>
+                <th>Created</th>
+                <th>Updated</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var user in Model)
+            @foreach (var user in Model.Users)
             {
                 <tr>
                     <td>@user.Name</td>
                     <td>@user.Surname</td>
                     <td>@user.Email</td>
-                    <td>@(user.LastLoginDateUtc?.ToString("u") ?? "Never")</td>
+                    <td class="text-nowrap">
+                        @if (user.LastLoginDateUtc.HasValue)
+                        {
+                            <time data-client-time datetime="@user.LastLoginDateUtc.Value.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(user.LastLoginDateUtc.Value)</time>
+                        }
+                        else
+                        {
+                            @:Never
+                        }
+                    </td>
+                    <td>
+                        <div>@UserName(user.CreatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (user.CreatedAtUtc == default)
+                            {
+                                @AuditTime(user.CreatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@user.CreatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(user.CreatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <div>@UserName(user.UpdatedBy)</div>
+                        <div class="text-muted text-nowrap">
+                            @if (user.UpdatedAtUtc == default)
+                            {
+                                @AuditTime(user.UpdatedAtUtc)
+                            }
+                            else
+                            {
+                                <time data-client-time datetime="@user.UpdatedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)">@AuditTime(user.UpdatedAtUtc)</time>
+                            }
+                        </div>
+                    </td>
                     <td class="text-end text-nowrap">
                         <a asp-action="Edit" asp-route-id="@user.Id" class="btn btn-sm btn-outline-primary">Edit</a>
                         <a asp-action="ManageRoles" asp-route-id="@user.Id" class="btn btn-sm btn-outline-secondary">Manage roles</a>
@@ -45,4 +90,5 @@ else
             }
         </tbody>
     </table>
+    </div>
 }

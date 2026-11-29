@@ -3,6 +3,7 @@ using ComdisAI.Controllers;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.ProductCategories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -119,6 +120,45 @@ public sealed class ProductCategoryDictionaryTests
         Assert.True(deletedCategory.IsDeleted);
         Assert.NotNull(deletedCategory.DeletedAtUtc);
         Assert.Equal("system", deletedCategory.DeletedBy);
+    }
+
+    [Fact]
+    public async Task Index_resolves_creator_and_editor_and_preserves_other_actors_and_timestamps()
+    {
+        using var database = await CreateDatabaseAsync();
+        var creator = new User { Name = "Alex", Surname = "Creator", Email = "category.creator@example.com", PasswordHash = "hash" };
+        var editor = new User { Name = "Sam", Surname = "Editor", Email = "category.editor@example.com", PasswordHash = "hash", IsDeleted = true };
+        var category = NewCategory("Paper", "P");
+        var otherCategory = NewCategory("Plastic", "L");
+        database.Context.AddRange(creator, editor, category, otherCategory);
+        await database.Context.SaveChangesAsync();
+
+        var createdAt = new DateTime(2026, 1, 2, 3, 4, 0, DateTimeKind.Utc);
+        var updatedAt = new DateTime(2026, 2, 3, 4, 5, 0, DateTimeKind.Utc);
+        await database.Context.ProductCategories.Where(candidate => candidate.Id == category.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, creator.Id.ToString())
+                .SetProperty(candidate => candidate.UpdatedBy, editor.Id.ToString())
+                .SetProperty(candidate => candidate.CreatedAtUtc, createdAt)
+                .SetProperty(candidate => candidate.UpdatedAtUtc, updatedAt));
+        await database.Context.ProductCategories.Where(candidate => candidate.Id == otherCategory.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, "system")
+                .SetProperty(candidate => candidate.UpdatedBy, "99999"));
+
+        var result = await CreateController(database.Context).Index(CancellationToken.None);
+        var model = Assert.IsType<ProductCategoriesIndexViewModel>(Assert.IsType<ViewResult>(result).Model);
+        var actualCategory = Assert.Single(model.Categories, candidate => candidate.Id == category.Id);
+        var actualOtherCategory = Assert.Single(model.Categories, candidate => candidate.Id == otherCategory.Id);
+
+        Assert.Equal("Alex Creator", model.UserNames[actualCategory.CreatedBy]);
+        Assert.Equal("Sam Editor", model.UserNames[actualCategory.UpdatedBy]);
+        Assert.Equal(createdAt, actualCategory.CreatedAtUtc);
+        Assert.Equal(updatedAt, actualCategory.UpdatedAtUtc);
+        Assert.Equal("system", actualOtherCategory.CreatedBy);
+        Assert.Equal("99999", actualOtherCategory.UpdatedBy);
+        Assert.DoesNotContain(actualOtherCategory.CreatedBy, model.UserNames.Keys);
+        Assert.DoesNotContain(actualOtherCategory.UpdatedBy, model.UserNames.Keys);
     }
 
     [Fact]

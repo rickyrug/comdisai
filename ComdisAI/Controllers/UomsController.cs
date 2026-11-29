@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Data;
 using ComdisAI.Authorization;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Uoms;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +15,31 @@ public class UomsController(IUnitOfWork unitOfWork, AppDbContext dbContext) : Co
     [RequireAction(AuthorizationActionCodes.ViewUom)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var uoms = await unitOfWork.Repository<Uom>().GetAllAsync(cancellationToken);
-        return View(uoms.OrderBy(uom => uom.Name).ToList());
+        var uoms = (await unitOfWork.Repository<Uom>().GetAllAsync(cancellationToken))
+            .OrderBy(uom => uom.Name)
+            .ToList();
+        var actorIds = uoms
+            .SelectMany(uom => new[] { uom.CreatedBy, uom.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new UomsIndexViewModel
+        {
+            Uoms = uoms,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateUom)]
