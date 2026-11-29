@@ -1,3 +1,4 @@
+using System.Globalization;
 using ComdisAI.Data;
 using ComdisAI.Authorization;
 using ComdisAI.Models;
@@ -19,7 +20,7 @@ public class UsersController(
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var users = await unitOfWork.Repository<User>().GetAllAsync(cancellationToken);
-        return View(users
+        var listedUsers = users
             .OrderBy(user => user.Email)
             .Select(user => new UserListItemViewModel
             {
@@ -27,9 +28,35 @@ public class UsersController(
                 Name = user.Name,
                 Surname = user.Surname,
                 Email = user.Email,
-                LastLoginDateUtc = user.LastLoginDateUtc
+                LastLoginDateUtc = user.LastLoginDateUtc,
+                CreatedAtUtc = user.CreatedAtUtc,
+                CreatedBy = user.CreatedBy,
+                UpdatedAtUtc = user.UpdatedAtUtc,
+                UpdatedBy = user.UpdatedBy
             })
-            .ToList());
+            .ToList();
+        var actorIds = listedUsers
+            .SelectMany(user => new[] { user.CreatedBy, user.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var actors = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new UsersIndexViewModel
+        {
+            Users = listedUsers,
+            UserNames = actors.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.AssignUserRoles)]

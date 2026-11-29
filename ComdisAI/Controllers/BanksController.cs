@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Data;
 using ComdisAI.Authorization;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Banks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +15,31 @@ public class BanksController(IUnitOfWork unitOfWork, AppDbContext dbContext) : C
     [RequireAction(AuthorizationActionCodes.ViewBank)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var banks = await unitOfWork.Repository<Bank>().GetAllAsync(cancellationToken);
-        return View(banks.OrderBy(bank => bank.Name).ToList());
+        var banks = (await unitOfWork.Repository<Bank>().GetAllAsync(cancellationToken))
+            .OrderBy(bank => bank.Name)
+            .ToList();
+        var actorIds = banks
+            .SelectMany(bank => new[] { bank.CreatedBy, bank.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new BanksIndexViewModel
+        {
+            Banks = banks,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateBank)]

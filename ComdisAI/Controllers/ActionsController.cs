@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Data;
 using ComdisAI.Authorization;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Actions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -14,11 +16,33 @@ public class ActionsController(IUnitOfWork unitOfWork, AppDbContext dbContext) :
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var actions = await unitOfWork.Repository<Actions>().GetAllAsync(cancellationToken);
-        return View(actions.OrderBy(action => action.Code).ToList());
+        var orderedActions = actions.OrderBy(action => action.Code).ToList();
+        var actorIds = orderedActions
+            .SelectMany(action => new[] { action.CreatedBy, action.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new ActionsIndexViewModel
+        {
+            Actions = orderedActions,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateAction)]
-    public IActionResult Create() => View();
+    public IActionResult Create() => View(new Actions { Code = string.Empty, Description = string.Empty });
 
     [HttpPost]
     [ValidateAntiForgeryToken]

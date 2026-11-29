@@ -3,6 +3,7 @@ using ComdisAI.Controllers;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Taxes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -109,6 +110,45 @@ public sealed class TaxDictionaryTests
             Assert.Contains(nameof(Tax.Value), view.ViewData.ModelState.Keys);
             Assert.Empty(await database.Context.Taxes.ToListAsync());
         }
+    }
+
+    [Fact]
+    public async Task Index_resolves_creator_and_editor_and_preserves_other_actors_and_timestamps()
+    {
+        using var database = await CreateDatabaseAsync();
+        var creator = new User { Name = "Alex", Surname = "Creator", Email = "tax.creator@example.com", PasswordHash = "hash" };
+        var editor = new User { Name = "Sam", Surname = "Editor", Email = "tax.editor@example.com", PasswordHash = "hash", IsDeleted = true };
+        var tax = NewTax("VAT", 0.1600m);
+        var otherTax = NewTax("Sales Tax", 0.0825m);
+        database.Context.AddRange(creator, editor, tax, otherTax);
+        await database.Context.SaveChangesAsync();
+
+        var createdAt = new DateTime(2026, 1, 2, 3, 4, 0, DateTimeKind.Utc);
+        var updatedAt = new DateTime(2026, 2, 3, 4, 5, 0, DateTimeKind.Utc);
+        await database.Context.Taxes.Where(candidate => candidate.Id == tax.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, creator.Id.ToString())
+                .SetProperty(candidate => candidate.UpdatedBy, editor.Id.ToString())
+                .SetProperty(candidate => candidate.CreatedAtUtc, createdAt)
+                .SetProperty(candidate => candidate.UpdatedAtUtc, updatedAt));
+        await database.Context.Taxes.Where(candidate => candidate.Id == otherTax.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.CreatedBy, "system")
+                .SetProperty(candidate => candidate.UpdatedBy, "99999"));
+
+        var result = await CreateController(database.Context).Index(CancellationToken.None);
+        var model = Assert.IsType<TaxesIndexViewModel>(Assert.IsType<ViewResult>(result).Model);
+        var actualTax = Assert.Single(model.Taxes, candidate => candidate.Id == tax.Id);
+        var actualOtherTax = Assert.Single(model.Taxes, candidate => candidate.Id == otherTax.Id);
+
+        Assert.Equal("Alex Creator", model.UserNames[actualTax.CreatedBy]);
+        Assert.Equal("Sam Editor", model.UserNames[actualTax.UpdatedBy]);
+        Assert.Equal(createdAt, actualTax.CreatedAtUtc);
+        Assert.Equal(updatedAt, actualTax.UpdatedAtUtc);
+        Assert.Equal("system", actualOtherTax.CreatedBy);
+        Assert.Equal("99999", actualOtherTax.UpdatedBy);
+        Assert.DoesNotContain(actualOtherTax.CreatedBy, model.UserNames.Keys);
+        Assert.DoesNotContain(actualOtherTax.UpdatedBy, model.UserNames.Keys);
     }
 
     [Fact]

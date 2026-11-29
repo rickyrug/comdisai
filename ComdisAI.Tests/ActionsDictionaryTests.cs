@@ -32,6 +32,36 @@ public sealed class ActionsDictionaryTests
     }
 
     [Fact]
+    public async Task Index_resolves_deleted_numeric_actors_and_preserves_raw_values_for_fallback()
+    {
+        using var database = await CreateDatabaseAsync();
+        var actor = new User
+        {
+            Name = "Audit",
+            Surname = "Owner",
+            Email = "audit-owner@example.test",
+            PasswordHash = "hash",
+            IsDeleted = true
+        };
+        var action = NewAction("CUSTOM_AUDIT", "Audit action");
+        database.Context.AddRange(actor, action);
+        await database.Context.SaveChangesAsync();
+        await database.Context.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Action SET CreatedBy = {actor.Id.ToString()}, UpdatedBy = {"external"} WHERE Id = {action.Id}");
+        database.Context.ChangeTracker.Clear();
+
+        var view = Assert.IsType<ViewResult>(
+            await CreateController(database.Context).Index(CancellationToken.None));
+        var model = Assert.IsType<ComdisAI.ViewModels.Actions.ActionsIndexViewModel>(view.Model);
+
+        var listedAction = Assert.Single(model.Actions);
+        Assert.Equal(actor.Id.ToString(), listedAction.CreatedBy);
+        Assert.Equal("external", listedAction.UpdatedBy);
+        Assert.Equal("Audit Owner", model.UserNames[actor.Id.ToString()]);
+        Assert.False(model.UserNames.ContainsKey("external"));
+    }
+
+    [Fact]
     public async Task Create_trims_fields_and_rejects_active_and_deleted_duplicate_codes()
     {
         using var database = await CreateDatabaseAsync();

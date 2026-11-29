@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Authorization;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.ProductCategories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +15,31 @@ public class ProductCategoriesController(IUnitOfWork unitOfWork, AppDbContext db
     [RequireAction(AuthorizationActionCodes.ViewProductCategory)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var categories = await unitOfWork.Repository<ProductCategory>().GetAllAsync(cancellationToken);
-        return View(categories.OrderBy(category => category.Name).ToList());
+        var categories = (await unitOfWork.Repository<ProductCategory>().GetAllAsync(cancellationToken))
+            .OrderBy(category => category.Name)
+            .ToList();
+        var actorIds = categories
+            .SelectMany(category => new[] { category.CreatedBy, category.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new ProductCategoriesIndexViewModel
+        {
+            Categories = categories,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateProductCategory)]

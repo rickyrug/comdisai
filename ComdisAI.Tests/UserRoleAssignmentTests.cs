@@ -15,6 +15,64 @@ namespace ComdisAI.Tests;
 public sealed class UserRoleAssignmentTests
 {
     [Fact]
+    public async Task Users_index_resolves_deleted_numeric_actors_and_projects_audit_and_last_login()
+    {
+        using var database = await CreateDatabaseAsync();
+        var actor = NewUser("deleted-audit-owner@example.test");
+        actor.Name = "Audit";
+        actor.Surname = "Owner";
+        actor.IsDeleted = true;
+        var user = NewUser("listed-user@example.test");
+        var lastLogin = new DateTime(2026, 11, 28, 12, 30, 0, DateTimeKind.Utc);
+        user.LastLoginDateUtc = lastLogin;
+        database.Context.AddRange(actor, user);
+        await database.Context.SaveChangesAsync();
+        await database.Context.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Users SET CreatedBy = {actor.Id.ToString()}, UpdatedBy = {"external"} WHERE Id = {user.Id}");
+        database.Context.ChangeTracker.Clear();
+
+        var view = Assert.IsType<ViewResult>(
+            await CreateController(database.Context).Index(CancellationToken.None));
+        var model = Assert.IsType<UsersIndexViewModel>(view.Model);
+
+        var listedUser = Assert.Single(model.Users);
+        Assert.Equal(user.Id, listedUser.Id);
+        Assert.Equal(lastLogin, listedUser.LastLoginDateUtc);
+        Assert.NotEqual(default, listedUser.CreatedAtUtc);
+        Assert.NotEqual(default, listedUser.UpdatedAtUtc);
+        Assert.Equal(actor.Id.ToString(), listedUser.CreatedBy);
+        Assert.Equal("external", listedUser.UpdatedBy);
+        Assert.Equal("Audit Owner", model.UserNames[actor.Id.ToString()]);
+        Assert.False(model.UserNames.ContainsKey("external"));
+    }
+
+    [Fact]
+    public async Task Roles_index_resolves_deleted_numeric_actors_and_preserves_raw_values_for_fallback()
+    {
+        using var database = await CreateDatabaseAsync();
+        var actor = NewUser("audit-owner@example.test");
+        actor.Name = "Audit";
+        actor.Surname = "Owner";
+        actor.IsDeleted = true;
+        var role = NewRole("AUDIT_ROLE");
+        database.Context.AddRange(actor, role);
+        await database.Context.SaveChangesAsync();
+        await database.Context.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Role SET CreatedBy = {actor.Id.ToString()}, UpdatedBy = {"external"} WHERE Id = {role.Id}");
+        database.Context.ChangeTracker.Clear();
+
+        var controller = new RolesController(new UnitOfWork(database.Context), database.Context);
+        var view = Assert.IsType<ViewResult>(await controller.Index(CancellationToken.None));
+        var model = Assert.IsType<ComdisAI.ViewModels.Roles.RolesIndexViewModel>(view.Model);
+
+        var listedRole = Assert.Single(model.Roles);
+        Assert.Equal(actor.Id.ToString(), listedRole.CreatedBy);
+        Assert.Equal("external", listedRole.UpdatedBy);
+        Assert.Equal("Audit Owner", model.UserNames[actor.Id.ToString()]);
+        Assert.False(model.UserNames.ContainsKey("external"));
+    }
+
+    [Fact]
     public async Task ManageRoles_loads_active_users_roles_and_existing_assignments()
     {
         using var database = await CreateDatabaseAsync();

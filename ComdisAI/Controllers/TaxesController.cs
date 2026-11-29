@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Authorization;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Taxes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -15,8 +17,31 @@ public class TaxesController(IUnitOfWork unitOfWork, AppDbContext dbContext) : C
     [RequireAction(AuthorizationActionCodes.ViewTax)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var taxes = await unitOfWork.Repository<Tax>().GetAllAsync(cancellationToken);
-        return View(taxes.OrderBy(tax => tax.Name).ToList());
+        var taxes = (await unitOfWork.Repository<Tax>().GetAllAsync(cancellationToken))
+            .OrderBy(tax => tax.Name)
+            .ToList();
+        var actorIds = taxes
+            .SelectMany(tax => new[] { tax.CreatedBy, tax.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new TaxesIndexViewModel
+        {
+            Taxes = taxes,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateTax)]

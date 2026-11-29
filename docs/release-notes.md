@@ -1,5 +1,12 @@
 # Release Notes
 
+## Unreleased — Security Catalog Audit UX
+
+### Changed
+- Actions, Roles, and Users indexes now show creator/updater names with semantic client-local audit times and UTC server fallbacks.
+- Security catalog tables are responsive, and Index, Create, and Edit screens use the full-width layout while preserving existing permissions, forms, assignment rules, and filtering.
+- Users Index renders Last Login as semantic client-local time and retains `Never` for accounts without a login.
+
 ## Unreleased — Actions Authorization Hardening
 
 ### Security

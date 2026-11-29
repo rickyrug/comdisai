@@ -1,7 +1,9 @@
+using System.Globalization;
 using ComdisAI.Authorization;
 using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Statuses;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +15,32 @@ public class StatusesController(IUnitOfWork unitOfWork, AppDbContext dbContext) 
     [RequireAction(AuthorizationActionCodes.ViewStatus)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var statuses = await unitOfWork.Repository<Status>().GetAllAsync(cancellationToken);
-        return View(statuses.OrderBy(status => status.Entity).ThenBy(status => status.Name).ToList());
+        var statuses = (await unitOfWork.Repository<Status>().GetAllAsync(cancellationToken))
+            .OrderBy(status => status.Entity)
+            .ThenBy(status => status.Name)
+            .ToList();
+        var actorIds = statuses
+            .SelectMany(status => new[] { status.CreatedBy, status.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new StatusesIndexViewModel
+        {
+            Statuses = statuses,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim())
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateStatus)]

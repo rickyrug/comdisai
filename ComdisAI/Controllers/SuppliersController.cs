@@ -1,20 +1,47 @@
+using System.Globalization;
 using ComdisAI.Authorization;
+using ComdisAI.Data;
 using ComdisAI.Models;
 using ComdisAI.Repositories;
+using ComdisAI.ViewModels.Suppliers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
 
 namespace ComdisAI.Controllers;
 
-public class SuppliersController(IUnitOfWork unitOfWork) : Controller
+public class SuppliersController(IUnitOfWork unitOfWork, AppDbContext dbContext) : Controller
 {
     [RequireAction(AuthorizationActionCodes.ViewSupplier)]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var suppliers = await unitOfWork.Repository<Supplier>().GetAllAsync(cancellationToken);
+        var suppliers = (await unitOfWork.Repository<Supplier>().GetAllAsync(cancellationToken))
+            .OrderBy(supplier => supplier.Name)
+            .ToList();
         var banks = await unitOfWork.Repository<Bank>().GetAllAsync(cancellationToken);
-        ViewData["BankNames"] = banks.ToDictionary(bank => bank.Id, bank => bank.Name);
-        return View(suppliers.OrderBy(supplier => supplier.Name).ToList());
+        var actorIds = suppliers
+            .SelectMany(supplier => new[] { supplier.CreatedBy, supplier.UpdatedBy })
+            .Select(actor => int.TryParse(actor, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? (int?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var users = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(user => actorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name, user.Surname })
+            .ToListAsync(cancellationToken);
+
+        return View(new SuppliersIndexViewModel
+        {
+            Suppliers = suppliers,
+            UserNames = users.ToDictionary(
+                user => user.Id.ToString(CultureInfo.InvariantCulture),
+                user => $"{user.Name} {user.Surname}".Trim()),
+            BankNames = banks.ToDictionary(bank => bank.Id, bank => bank.Name)
+        });
     }
 
     [RequireAction(AuthorizationActionCodes.CreateSupplier)]
